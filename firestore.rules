@@ -1,0 +1,357 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPolicy(policy) {
+      return policy is string && policy in ['BALANCED', 'STRICT', 'AUTONOMOUS'];
+    }
+
+    function isValidAgentRole(role) {
+      return role is string && role in ['PLANNER', 'RESEARCH', 'ANALYST', 'EXECUTION', 'REVIEWER'];
+    }
+
+    function isValidStatus(status) {
+      return status is string && status in [
+        'PLANNING', 'QUEUED', 'AWAITING_APPROVAL', 'RUNNING',
+        'PAUSED', 'FAILED', 'INTERRUPTED', 'COMPLETED'
+      ];
+    }
+
+    function isValidOperatorProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             isValidPolicy(data.approvalPolicy) &&
+             data.reducedMotion is bool &&
+             data.crtScanlines is bool;
+    }
+
+    function isValidMission(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.objective is string && data.objective.size() >= 1 && data.objective.size() <= 4000 &&
+             isValidPolicy(data.approvalPolicy) &&
+             data.status is string && data.status in ['PLANNING', 'RUNNING', 'PAUSED', 'AWAITING_APPROVAL', 'FAILED', 'INTERRUPTED', 'COMPLETED'] &&
+             data.idempotencyKey is string && data.idempotencyKey.size() >= 1 && data.idempotencyKey.size() <= 128 &&
+             (!('finalSummary' in data) || (data.finalSummary is string && data.finalSummary.size() <= 16000)) &&
+             (!('attachmentNote' in data) || (data.attachmentNote is string && data.attachmentNote.size() <= 1000)) &&
+             (!('completedAt' in data) || (data.completedAt is timestamp && data.completedAt <= request.time));
+    }
+
+    function isValidSubtask(data, userId, missionId) {
+      return data.userId is string && data.userId == userId &&
+             data.missionId is string && data.missionId == missionId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.instructions is string && data.instructions.size() >= 1 && data.instructions.size() <= 6000 &&
+             isValidAgentRole(data.assignedAgent) &&
+             data.assignmentRationale is string && data.assignmentRationale.size() <= 2000 &&
+             data.intendedAction is string && data.intendedAction.size() <= 2000 &&
+             data.dependsOn is list && data.dependsOn.size() <= 10 &&
+             (data.dependsOn.size() == 0 || data.dependsOn[0] is string) &&
+             isValidStatus(data.status) &&
+             (!('decisionSummary' in data) || (data.decisionSummary is string && data.decisionSummary.size() <= 8000)) &&
+             (!('evidenceSummary' in data) || (data.evidenceSummary is string && data.evidenceSummary.size() <= 8000)) &&
+             (!('sources' in data) || (data.sources is list && data.sources.size() <= 20 && (data.sources.size() == 0 || data.sources[0] is string))) &&
+             (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 2000)) &&
+             data.retryCount is int && data.retryCount >= 0 && data.retryCount <= 20 &&
+             data.requiresApproval is bool &&
+             (!('approvalId' in data) || (data.approvalId is string && data.approvalId.size() <= 128)) &&
+             data.executionDurationMs is int && data.executionDurationMs >= 0 &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 100;
+    }
+
+    function isApprovalVerifiedForSubtask(userId, missionId, subtaskId, approvalId) {
+      return approvalId is string &&
+             isValidId(approvalId) &&
+             exists(/databases/$(database)/documents/users/$(userId)/missions/$(missionId)/approvals/$(approvalId)) &&
+             get(/databases/$(database)/documents/users/$(userId)/missions/$(missionId)/approvals/$(approvalId)).data.status == 'APPROVED' &&
+             get(/databases/$(database)/documents/users/$(userId)/missions/$(missionId)/approvals/$(approvalId)).data.subtaskId == subtaskId;
+    }
+
+    function isValidApprovalRequest(data, userId, missionId) {
+      return data.userId is string && data.userId == userId &&
+             data.missionId is string && data.missionId == missionId &&
+             data.subtaskId is string && isValidId(data.subtaskId) &&
+             isValidAgentRole(data.agentRole) &&
+             data.toolName is string && data.toolName.size() >= 1 && data.toolName.size() <= 100 &&
+             data.actionPreview is string && data.actionPreview.size() >= 1 && data.actionPreview.size() <= 4000 &&
+             data.riskLevel is string && data.riskLevel in ['LOW', 'MEDIUM', 'HIGH'] &&
+             data.status is string && data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             (!('reviewerNote' in data) || (data.reviewerNote is string && data.reviewerNote.size() <= 1000));
+    }
+
+    function isValidWorkspaceArtifact(data, userId, missionId) {
+      return data.userId is string && data.userId == userId &&
+             data.missionId is string && data.missionId == missionId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.artifactType is string && data.artifactType in ['PLAN', 'RESEARCH_BRIEF', 'REPORT', 'NOTE', 'IMAGE_META'] &&
+             data.content is string && data.content.size() <= 30000 &&
+             data.lastEditedBy is string && data.lastEditedBy.size() >= 1 && data.lastEditedBy.size() <= 64 &&
+             data.version is int && data.version >= 1;
+    }
+
+    function isValidArtifactRevision(data, userId, artifactId) {
+      return data.userId is string && data.userId == userId &&
+             data.artifactId is string && data.artifactId == artifactId &&
+             data.version is int && data.version >= 1 &&
+             data.previousContent is string && data.previousContent.size() <= 30000 &&
+             data.editedBy is string && data.editedBy.size() >= 1 && data.editedBy.size() <= 64;
+    }
+
+    function isValidAgentPolicy(data, userId, agentRole) {
+      return data.userId is string && data.userId == userId &&
+             data.agentRole is string && data.agentRole == agentRole &&
+             isValidAgentRole(data.agentRole) &&
+             data.allowSearchGrounding is bool &&
+             data.allowImageGeneration is bool &&
+             data.allowWorkspaceWrite is bool &&
+             data.requireApprovalOverride is bool;
+    }
+
+    function isValidAuditLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             (!('missionId' in data) || (data.missionId is string && data.missionId.size() <= 128)) &&
+             data.actor is string && data.actor.size() >= 1 && data.actor.size() <= 64 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 128 &&
+             data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 4000 &&
+             data.severity is string && data.severity in ['INFO', 'WARN', 'ERROR', 'SECURITY'];
+    }
+
+    function isValidTelemetryEvent(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.missionId is string && data.missionId.size() >= 1 && data.missionId.size() <= 128 &&
+             (!('subtaskId' in data) || (data.subtaskId is string && data.subtaskId.size() <= 128)) &&
+             (!('agentRole' in data) || (data.agentRole is string && data.agentRole.size() <= 64)) &&
+             data.eventType is string && data.eventType in [
+               'TASK_STARTED', 'TASK_COMPLETED', 'TASK_FAILED', 'TASK_RECOVERED',
+               'APPROVAL_REQUESTED', 'APPROVAL_GRANTED', 'APPROVAL_REJECTED',
+               'INTERVENTION', 'USER_CORRECTION'
+             ] &&
+             data.durationMs is int && data.durationMs >= 0;
+    }
+
+    function isValidLikert(score) {
+      return score is int && score >= 1 && score <= 7;
+    }
+
+    function isValidExperimentRun(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.taskPrompt is string && data.taskPrompt.size() >= 1 && data.taskPrompt.size() <= 2000 &&
+             data.condition is string && data.condition in ['BASELINE_CHATBOT', 'HAI_PLATFORM'] &&
+             data.completionTimeMs is int && data.completionTimeMs >= 0 &&
+             data.completed is bool &&
+             data.interventionCount is int && data.interventionCount >= 0 &&
+             data.errorCount is int && data.errorCount >= 0 &&
+             data.recoveryCount is int && data.recoveryCount >= 0 &&
+             isValidLikert(data.effectivenessScore) &&
+             isValidLikert(data.effortScore) &&
+             isValidLikert(data.trustScore) &&
+             isValidLikert(data.transparencyScore) &&
+             isValidLikert(data.controlScore) &&
+             isValidLikert(data.recoveryScore) &&
+             isValidLikert(data.collaborationScore) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000));
+    }
+
+    match /users/{userId} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'approvalPolicy', 'reducedMotion', 'crtScanlines', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'approvalPolicy', 'reducedMotion', 'crtScanlines', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidOperatorProfile(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidOperatorProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'approvalPolicy', 'reducedMotion', 'crtScanlines', 'updatedAt']);
+      allow delete: if isOwner(userId);
+
+      match /missions/{missionId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(missionId) &&
+                         incoming().keys().hasAll(['userId', 'objective', 'approvalPolicy', 'status', 'idempotencyKey', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'objective', 'approvalPolicy', 'status', 'idempotencyKey', 'finalSummary', 'attachmentNote', 'createdAt', 'updatedAt', 'completedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidMission(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(missionId) &&
+                         isValidMission(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().idempotencyKey == existing().idempotencyKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['objective', 'approvalPolicy', 'status', 'finalSummary', 'attachmentNote', 'completedAt', 'updatedAt']);
+        allow delete: if isOwner(userId);
+
+        match /subtasks/{subtaskId} {
+          allow get, list: if isOwner(userId);
+          allow create: if isOwner(userId) &&
+                           isValidId(missionId) &&
+                           isValidId(subtaskId) &&
+                           exists(/databases/$(database)/documents/users/$(userId)/missions/$(missionId)) &&
+                           incoming().keys().hasAll(['userId', 'missionId', 'title', 'instructions', 'assignedAgent', 'assignmentRationale', 'intendedAction', 'dependsOn', 'status', 'retryCount', 'requiresApproval', 'executionDurationMs', 'orderIndex', 'createdAt', 'updatedAt']) &&
+                           incoming().keys().hasOnly(['userId', 'missionId', 'title', 'instructions', 'assignedAgent', 'assignmentRationale', 'intendedAction', 'dependsOn', 'status', 'decisionSummary', 'evidenceSummary', 'sources', 'errorMessage', 'retryCount', 'requiresApproval', 'approvalId', 'executionDurationMs', 'orderIndex', 'createdAt', 'updatedAt']) &&
+                           incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                           incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                           isValidSubtask(incoming(), userId, missionId);
+          allow update: if isOwner(userId) &&
+                           isValidId(missionId) &&
+                           isValidId(subtaskId) &&
+                           isValidSubtask(incoming(), userId, missionId) &&
+                           incoming().userId == existing().userId &&
+                           incoming().missionId == existing().missionId &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                           (!incoming().requiresApproval || incoming().status != 'COMPLETED' || isApprovalVerifiedForSubtask(userId, missionId, subtaskId, incoming().approvalId)) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'instructions', 'assignedAgent', 'assignmentRationale', 'intendedAction', 'dependsOn', 'status', 'decisionSummary', 'evidenceSummary', 'sources', 'errorMessage', 'retryCount', 'requiresApproval', 'approvalId', 'executionDurationMs', 'orderIndex', 'updatedAt']);
+          allow delete: if isOwner(userId);
+        }
+
+        match /approvals/{approvalId} {
+          allow get, list: if isOwner(userId);
+          allow create: if isOwner(userId) &&
+                           isValidId(missionId) &&
+                           isValidId(approvalId) &&
+                           exists(/databases/$(database)/documents/users/$(userId)/missions/$(missionId)) &&
+                           incoming().status == 'PENDING' &&
+                           incoming().keys().hasAll(['userId', 'missionId', 'subtaskId', 'agentRole', 'toolName', 'actionPreview', 'riskLevel', 'status', 'createdAt', 'updatedAt']) &&
+                           incoming().keys().hasOnly(['userId', 'missionId', 'subtaskId', 'agentRole', 'toolName', 'actionPreview', 'riskLevel', 'status', 'reviewerNote', 'createdAt', 'updatedAt']) &&
+                           incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                           incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                           isValidApprovalRequest(incoming(), userId, missionId);
+          allow update: if isOwner(userId) &&
+                           isValidId(missionId) &&
+                           isValidId(approvalId) &&
+                           isValidApprovalRequest(incoming(), userId, missionId) &&
+                           existing().status == 'PENDING' &&
+                           incoming().status in ['APPROVED', 'REJECTED'] &&
+                           incoming().userId == existing().userId &&
+                           incoming().missionId == existing().missionId &&
+                           incoming().subtaskId == existing().subtaskId &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewerNote', 'updatedAt']);
+          allow delete: if false;
+        }
+
+        match /artifacts/{artifactId} {
+          allow get, list: if isOwner(userId);
+          allow create: if isOwner(userId) &&
+                           isValidId(missionId) &&
+                           isValidId(artifactId) &&
+                           exists(/databases/$(database)/documents/users/$(userId)/missions/$(missionId)) &&
+                           incoming().keys().hasAll(['userId', 'missionId', 'title', 'artifactType', 'content', 'lastEditedBy', 'version', 'createdAt', 'updatedAt']) &&
+                           incoming().keys().hasOnly(['userId', 'missionId', 'title', 'artifactType', 'content', 'lastEditedBy', 'version', 'createdAt', 'updatedAt']) &&
+                           incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                           incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                           isValidWorkspaceArtifact(incoming(), userId, missionId);
+          allow update: if isOwner(userId) &&
+                           isValidId(missionId) &&
+                           isValidId(artifactId) &&
+                           isValidWorkspaceArtifact(incoming(), userId, missionId) &&
+                           incoming().userId == existing().userId &&
+                           incoming().missionId == existing().missionId &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'lastEditedBy', 'version', 'updatedAt']);
+          allow delete: if isOwner(userId);
+
+          match /revisions/{revisionId} {
+            allow get, list: if isOwner(userId);
+            allow create: if isOwner(userId) &&
+                             isValidId(missionId) &&
+                             isValidId(artifactId) &&
+                             isValidId(revisionId) &&
+                             incoming().keys().hasAll(['userId', 'artifactId', 'version', 'previousContent', 'editedBy', 'createdAt']) &&
+                             incoming().keys().hasOnly(['userId', 'artifactId', 'version', 'previousContent', 'editedBy', 'createdAt']) &&
+                             incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                             isValidArtifactRevision(incoming(), userId, artifactId);
+            allow update, delete: if false;
+          }
+        }
+      }
+
+      match /agentPolicies/{agentRole} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(agentRole) &&
+                         incoming().keys().hasAll(['userId', 'agentRole', 'allowSearchGrounding', 'allowImageGeneration', 'allowWorkspaceWrite', 'requireApprovalOverride', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'agentRole', 'allowSearchGrounding', 'allowImageGeneration', 'allowWorkspaceWrite', 'requireApprovalOverride', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidAgentPolicy(incoming(), userId, agentRole);
+        allow update: if isOwner(userId) &&
+                         isValidId(agentRole) &&
+                         isValidAgentPolicy(incoming(), userId, agentRole) &&
+                         incoming().userId == existing().userId &&
+                         incoming().agentRole == existing().agentRole &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['allowSearchGrounding', 'allowImageGeneration', 'allowWorkspaceWrite', 'requireApprovalOverride', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /auditLogs/{logId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll(['userId', 'actor', 'action', 'detail', 'severity', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'missionId', 'actor', 'action', 'detail', 'severity', 'createdAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidAuditLog(incoming(), userId);
+        allow update, delete: if false;
+      }
+
+      match /telemetryEvents/{eventId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(eventId) &&
+                         incoming().keys().hasAll(['userId', 'missionId', 'eventType', 'durationMs', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'missionId', 'subtaskId', 'agentRole', 'eventType', 'durationMs', 'createdAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidTelemetryEvent(incoming(), userId);
+        allow update, delete: if false;
+      }
+
+      match /experimentRuns/{runId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(runId) &&
+                         incoming().keys().hasAll(['userId', 'taskPrompt', 'condition', 'completionTimeMs', 'completed', 'interventionCount', 'errorCount', 'recoveryCount', 'effectivenessScore', 'effortScore', 'trustScore', 'transparencyScore', 'controlScore', 'recoveryScore', 'collaborationScore', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'taskPrompt', 'condition', 'completionTimeMs', 'completed', 'interventionCount', 'errorCount', 'recoveryCount', 'effectivenessScore', 'effortScore', 'trustScore', 'transparencyScore', 'controlScore', 'recoveryScore', 'collaborationScore', 'notes', 'createdAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidExperimentRun(incoming(), userId);
+        allow update, delete: if false;
+      }
+    }
+  }
+}

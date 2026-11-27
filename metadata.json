@@ -1,0 +1,6 @@
+{
+  "name": "HAI OS",
+  "description": "Human-Agent Interaction Platform with retro-futuristic CRT OS console, multi-agent Gemini orchestration, backend-enforced approvals, shared workspace, and live A/B research evaluation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

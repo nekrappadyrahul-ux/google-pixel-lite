@@ -1,0 +1,228 @@
+{
+  "entities": {
+    "OperatorProfile": {
+      "title": "OperatorProfile",
+      "description": "Authenticated operator console preferences and visual accessibility settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the operator." },
+        "displayName": { "type": "string", "description": "Operator display name." },
+        "approvalPolicy": { "type": "string", "enum": ["BALANCED", "STRICT", "AUTONOMOUS"] },
+        "reducedMotion": { "type": "boolean" },
+        "crtScanlines": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "approvalPolicy", "reducedMotion", "crtScanlines", "createdAt", "updatedAt"]
+    },
+    "Mission": {
+      "title": "Mission",
+      "description": "Top-level collaborative human-agent objective.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "objective": { "type": "string" },
+        "approvalPolicy": { "type": "string", "enum": ["BALANCED", "STRICT", "AUTONOMOUS"] },
+        "status": { "type": "string", "enum": ["PLANNING", "RUNNING", "PAUSED", "AWAITING_APPROVAL", "FAILED", "INTERRUPTED", "COMPLETED"] },
+        "idempotencyKey": { "type": "string" },
+        "finalSummary": { "type": "string" },
+        "attachmentNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "objective", "approvalPolicy", "status", "idempotencyKey", "createdAt", "updatedAt"]
+    },
+    "Subtask": {
+      "title": "Subtask",
+      "description": "Dependent agent execution unit within a mission.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "missionId": { "type": "string" },
+        "title": { "type": "string" },
+        "instructions": { "type": "string" },
+        "assignedAgent": { "type": "string", "enum": ["PLANNER", "RESEARCH", "ANALYST", "EXECUTION", "REVIEWER"] },
+        "assignmentRationale": { "type": "string" },
+        "intendedAction": { "type": "string" },
+        "dependsOn": { "type": "array" },
+        "status": { "type": "string", "enum": ["QUEUED", "AWAITING_APPROVAL", "RUNNING", "PAUSED", "FAILED", "INTERRUPTED", "COMPLETED"] },
+        "decisionSummary": { "type": "string" },
+        "evidenceSummary": { "type": "string" },
+        "sources": { "type": "array" },
+        "errorMessage": { "type": "string" },
+        "retryCount": { "type": "integer" },
+        "requiresApproval": { "type": "boolean" },
+        "approvalId": { "type": "string" },
+        "executionDurationMs": { "type": "integer" },
+        "orderIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "missionId", "title", "instructions", "assignedAgent", "assignmentRationale", "intendedAction", "dependsOn", "status", "retryCount", "requiresApproval", "executionDurationMs", "orderIndex", "createdAt", "updatedAt"]
+    },
+    "ApprovalRequest": {
+      "title": "ApprovalRequest",
+      "description": "Backend-enforced human-in-the-loop approval gate for sensitive tool/output actions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "missionId": { "type": "string" },
+        "subtaskId": { "type": "string" },
+        "agentRole": { "type": "string", "enum": ["PLANNER", "RESEARCH", "ANALYST", "EXECUTION", "REVIEWER"] },
+        "toolName": { "type": "string" },
+        "actionPreview": { "type": "string" },
+        "riskLevel": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"] },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "reviewerNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "missionId", "subtaskId", "agentRole", "toolName", "actionPreview", "riskLevel", "status", "createdAt", "updatedAt"]
+    },
+    "WorkspaceArtifact": {
+      "title": "WorkspaceArtifact",
+      "description": "Shared collaborative human-agent document, plan, research brief, or report.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "missionId": { "type": "string" },
+        "title": { "type": "string" },
+        "artifactType": { "type": "string", "enum": ["PLAN", "RESEARCH_BRIEF", "REPORT", "NOTE", "IMAGE_META"] },
+        "content": { "type": "string" },
+        "lastEditedBy": { "type": "string" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "missionId", "title", "artifactType", "content", "lastEditedBy", "version", "createdAt", "updatedAt"]
+    },
+    "ArtifactRevision": {
+      "title": "ArtifactRevision",
+      "description": "Append-only snapshot enabling deterministic Undo on collaborative artifacts.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "artifactId": { "type": "string" },
+        "version": { "type": "integer" },
+        "previousContent": { "type": "string" },
+        "editedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "artifactId", "version", "previousContent", "editedBy", "createdAt"]
+    },
+    "AgentPolicy": {
+      "title": "AgentPolicy",
+      "description": "Per-agent tool permission matrix configured by the operator.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "agentRole": { "type": "string", "enum": ["PLANNER", "RESEARCH", "ANALYST", "EXECUTION", "REVIEWER"] },
+        "allowSearchGrounding": { "type": "boolean" },
+        "allowImageGeneration": { "type": "boolean" },
+        "allowWorkspaceWrite": { "type": "boolean" },
+        "requireApprovalOverride": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "agentRole", "allowSearchGrounding", "allowImageGeneration", "allowWorkspaceWrite", "requireApprovalOverride", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable security and execution audit record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "missionId": { "type": "string" },
+        "actor": { "type": "string" },
+        "action": { "type": "string" },
+        "detail": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "WARN", "ERROR", "SECURITY"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "actor", "action", "detail", "severity", "createdAt"]
+    },
+    "TelemetryEvent": {
+      "title": "TelemetryEvent",
+      "description": "Immutable persisted event backing real-time analytics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "missionId": { "type": "string" },
+        "subtaskId": { "type": "string" },
+        "agentRole": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["TASK_STARTED", "TASK_COMPLETED", "TASK_FAILED", "TASK_RECOVERED", "APPROVAL_REQUESTED", "APPROVAL_GRANTED", "APPROVAL_REJECTED", "INTERVENTION", "USER_CORRECTION"] },
+        "durationMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "missionId", "eventType", "durationMs", "createdAt"]
+    },
+    "ExperimentRun": {
+      "title": "ExperimentRun",
+      "description": "Persisted Baseline Chatbot vs HAI Platform comparative A/B evaluation observation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "taskPrompt": { "type": "string" },
+        "condition": { "type": "string", "enum": ["BASELINE_CHATBOT", "HAI_PLATFORM"] },
+        "completionTimeMs": { "type": "integer" },
+        "completed": { "type": "boolean" },
+        "interventionCount": { "type": "integer" },
+        "errorCount": { "type": "integer" },
+        "recoveryCount": { "type": "integer" },
+        "effectivenessScore": { "type": "integer" },
+        "effortScore": { "type": "integer" },
+        "trustScore": { "type": "integer" },
+        "transparencyScore": { "type": "integer" },
+        "controlScore": { "type": "integer" },
+        "recoveryScore": { "type": "integer" },
+        "collaborationScore": { "type": "integer" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "taskPrompt", "condition", "completionTimeMs", "completed", "interventionCount", "errorCount", "recoveryCount", "effectivenessScore", "effortScore", "trustScore", "transparencyScore", "controlScore", "recoveryScore", "collaborationScore", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/OperatorProfile" },
+      "description": "Operator profile and accessibility settings."
+    },
+    "/users/{userId}/missions/{missionId}": {
+      "schema": { "$ref": "#/entities/Mission" },
+      "description": "User-owned multi-agent missions."
+    },
+    "/users/{userId}/missions/{missionId}/subtasks/{subtaskId}": {
+      "schema": { "$ref": "#/entities/Subtask" },
+      "description": "Dependent agent subtasks within a mission."
+    },
+    "/users/{userId}/missions/{missionId}/approvals/{approvalId}": {
+      "schema": { "$ref": "#/entities/ApprovalRequest" },
+      "description": "Human approval gates enforcing backend authorization."
+    },
+    "/users/{userId}/missions/{missionId}/artifacts/{artifactId}": {
+      "schema": { "$ref": "#/entities/WorkspaceArtifact" },
+      "description": "Collaborative workspace documents and generated reports."
+    },
+    "/users/{userId}/missions/{missionId}/artifacts/{artifactId}/revisions/{revisionId}": {
+      "schema": { "$ref": "#/entities/ArtifactRevision" },
+      "description": "Append-only revision snapshots for undo support."
+    },
+    "/users/{userId}/agentPolicies/{agentRole}": {
+      "schema": { "$ref": "#/entities/AgentPolicy" },
+      "description": "Per-agent tool permissions."
+    },
+    "/users/{userId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable security and execution audit logs."
+    },
+    "/users/{userId}/telemetryEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/TelemetryEvent" },
+      "description": "Immutable analytics event stream."
+    },
+    "/users/{userId}/experimentRuns/{runId}": {
+      "schema": { "$ref": "#/entities/ExperimentRun" },
+      "description": "A/B research evaluation observations."
+    }
+  }
+}
